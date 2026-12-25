@@ -28,3 +28,11 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## AYRA Cyber Security structure
+
+- The 28 modules and their pages are declared once in `src/lib/sec/modules.ts`; the rail, side panel, search, overview and routes all read from it, so a page is added there and nowhere else.
+- A page's layout is chosen from its name by `kindOf` in `src/lib/sec/data.ts`, and its records come from `pageData` there (seeded examples), so real data can replace it in one place.
+- The shell (rail, AYRA panel, search) lives in `src/components/sec/shell.tsx` and wraps `<Outlet />` in `__root.tsx`; pages are `/m/$moduleId/$pageId`.
+- Views use container queries (`@3xl:`), not screen breakpoints, because the side panel and AYRA change the room a page has.
+- The look (tokens, `glass`, `well`, `slab`, `key`, `chip` utilities) is copied from the Software Vala Boss Panel design and lives in `src/styles.css`.

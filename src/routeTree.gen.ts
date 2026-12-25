@@ -10,33 +10,43 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as MModuleIdPageIdRouteImport } from './routes/m.$moduleId.$pageId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MModuleIdPageIdRoute = MModuleIdPageIdRouteImport.update({
+  id: '/m/$moduleId/$pageId',
+  path: '/m/$moduleId/$pageId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/m/$moduleId/$pageId': typeof MModuleIdPageIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/m/$moduleId/$pageId': typeof MModuleIdPageIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/m/$moduleId/$pageId': typeof MModuleIdPageIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/m/$moduleId/$pageId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/m/$moduleId/$pageId'
+  id: '__root__' | '/' | '/m/$moduleId/$pageId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  MModuleIdPageIdRoute: typeof MModuleIdPageIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +58,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/m/$moduleId/$pageId': {
+      id: '/m/$moduleId/$pageId'
+      path: '/m/$moduleId/$pageId'
+      fullPath: '/m/$moduleId/$pageId'
+      preLoaderRoute: typeof MModuleIdPageIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  MModuleIdPageIdRoute: MModuleIdPageIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
