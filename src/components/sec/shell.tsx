@@ -1,18 +1,13 @@
+import { useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { Home, Search as SearchIcon, X } from "lucide-react";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import wordmark from "@/assets/software-vala-wordmark.png.asset.json";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { askAyraFn } from "@/lib/ayra.functions";
 import { MODULES, firstPage, moduleById, type SecModule } from "@/lib/sec/modules";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +15,19 @@ import { AyraFace, AyraPanel, FIRST_LINES, type ChatLine } from "./ayra";
 import { ModIcon } from "./mod-icon";
 import { Search } from "./search";
 
-const ShellContext = createContext<{ tell: (text: string) => void }>({ tell: () => undefined });
+type Question = {
+  question: string;
+  history: { who: ChatLine["who"]; text: string }[];
+  moduleId?: string;
+  pageId?: string;
+};
+
+const ShellContext = createContext<{ tell: (text: string) => void; busy: boolean }>({
+  tell: () => undefined,
+  busy: false,
+});
+/** True while AYRA is working on an answer; she takes one question at a time. */
+export const useAyraBusy = () => useContext(ShellContext).busy;
 /** Gives AYRA an instruction from anywhere, and brings her into view. */
 export const useTell = () => useContext(ShellContext).tell;
 
@@ -109,18 +116,32 @@ export function Shell({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<ChatLine[]>(FIRST_LINES);
   const main = useRef<HTMLElement>(null);
 
-  const tell = useCallback((text: string) => {
+  const ask = useServerFn(askAyraFn);
+  const answer = useMutation({ mutationFn: (data: Question) => ask({ data }) });
+  const nextId = useRef(FIRST_LINES.length + 1);
+  const say = (who: ChatLine["who"], text: string) => {
+    const id = nextId.current++;
+    setLines((l) => [...l, { id, who, text }]);
+  };
+  const busy = answer.isPending;
+
+  const tell = (text: string) => {
     setAyra(true);
-    setLines((l) => [
-      ...l,
-      { id: l.length + 1, who: "you", text },
+    if (busy) return;
+    const history = lines.slice(-6).map(({ who, text: t }) => ({ who, text: t.slice(0, 1500) }));
+    say("you", text);
+    answer.mutate(
       {
-        id: l.length + 2,
-        who: "ayra",
-        text: "I am not connected yet. This is a preview of how I will answer here.",
+        question: text.slice(0, 500),
+        history,
+        ...(current && pageId ? { moduleId: current.id, pageId } : {}),
       },
-    ]);
-  }, []);
+      {
+        onSuccess: (r) => say("ayra", r.text || r.error || "I have no answer for that."),
+        onError: () => say("ayra", "I could not be reached. Your question was not answered."),
+      },
+    );
+  };
 
   useEffect(() => {
     main.current?.scrollTo({ top: 0 });
@@ -146,7 +167,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <ShellContext.Provider value={{ tell }}>
+    <ShellContext.Provider value={{ tell, busy }}>
       <TooltipProvider delayDuration={250}>
         <div className="relative isolate flex h-dvh flex-col overflow-hidden bg-linear-to-br from-navy to-background">
           <div aria-hidden className="absolute inset-0 -z-10 overflow-hidden">
@@ -248,7 +269,7 @@ export function Shell({ children }: { children: ReactNode }) {
               )}
             >
               <div className="h-full overflow-hidden lg:rounded-xl lg:border">
-                <AyraPanel lines={lines} onSend={tell} onClose={() => setAyra(false)} />
+                <AyraPanel lines={lines} busy={busy} onSend={tell} onClose={() => setAyra(false)} />
               </div>
             </div>
           </div>

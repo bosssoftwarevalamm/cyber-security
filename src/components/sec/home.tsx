@@ -1,12 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { MODULES, firstPage, pageOf } from "@/lib/sec/modules";
 
+import { AyraFace } from "./ayra";
+import { Glass } from "./kit";
 import { ModIcon } from "./mod-icon";
-import { useTell } from "./shell";
+import { useAyraBusy, useTell } from "./shell";
 
 const SLABS = [
   {
@@ -55,6 +57,64 @@ const SLABS = [
   },
 ] as const;
 
+const QUESTIONS = [
+  "Which finding should I fix first, and why?",
+  "Explain the critical findings in plain words",
+  "What is waiting for my approval?",
+  "Which connectors need attention?",
+];
+
+/** Ask AYRA about the findings on screen. Her answer appears in her panel. */
+function Helper() {
+  const tell = useTell();
+  const busy = useAyraBusy();
+  const [text, setText] = useState("");
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    if (!text.trim() || busy) return;
+    tell(text.trim());
+    setText("");
+  };
+  return (
+    <Glass
+      title="Ask AYRA about your findings"
+      note="She explains what a finding means, why it matters and what to do next, using only what this app shows."
+      action={<AyraFace className="size-11" />}
+    >
+      <ul className="flex flex-wrap gap-2">
+        {QUESTIONS.map((q) => (
+          <li key={q}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => tell(q)}
+              className="well cursor-pointer rounded-full px-3.5 py-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {q}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={send} className="mt-4 flex gap-2">
+        <label htmlFor="helper-question" className="sr-only">
+          Your question about a finding
+        </label>
+        <input
+          id="helper-question"
+          value={text}
+          maxLength={500}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Ask about any finding, incident or connector"
+          className="well h-11 min-w-0 flex-1 rounded-xl px-3.5 text-sm outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        />
+        <Button type="submit" variant="lime" className="h-11 px-5" disabled={busy}>
+          {busy ? "Answering" : "Ask AYRA"}
+        </Button>
+      </form>
+    </Glass>
+  );
+}
+
 export function HomeView() {
   const tell = useTell();
   return (
@@ -69,7 +129,11 @@ export function HomeView() {
               Three critical findings and one approval need you today. Everything else is being
               watched by AYRA and her agents.
             </p>
-            <Button variant="lime" className="mt-5 h-11 px-5" onClick={() => tell("Brief me")}>
+            <Button
+              variant="lime"
+              className="mt-5 h-11 px-5"
+              onClick={() => tell("Brief me on what needs my attention today")}
+            >
               Hear it from AYRA
             </Button>
           </div>
@@ -111,6 +175,7 @@ export function HomeView() {
           </Link>
         ))}
       </div>
+      <Helper />
       <section aria-labelledby="all-modules">
         <h2 id="all-modules" className="mt-8 mb-4 px-1 text-2xl font-medium tracking-tight">
           All 28 modules

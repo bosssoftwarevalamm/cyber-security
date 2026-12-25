@@ -51,7 +51,7 @@ const TOOLS = [
 // Where her closed eyes sit on the portrait, as a share of its width and height.
 const EYES = { left: "30.816%", top: "33.691%", width: "38.628%", height: "7.812%" };
 
-function AyraFigure() {
+function AyraFigure({ thinking }: { thinking: boolean }) {
   const [blink, setBlink] = useState(false);
   const figure = useRef<HTMLDivElement>(null);
 
@@ -85,7 +85,7 @@ function AyraFigure() {
 
   return (
     <div className="ayra-frame">
-      <div ref={figure} className="ayra-figure">
+      <div ref={figure} className={cn("ayra-figure", thinking && "ayra-think")}>
         <div className="ayra-breath">
           <img
             src={portrait.url}
@@ -124,10 +124,12 @@ export function AyraFace({ className }: { className?: string }) {
 /** AYRA's zone, top to bottom: name, her picture, four tools, her output, and the message box. */
 export function AyraPanel({
   lines,
+  busy,
   onSend,
   onClose,
 }: {
   lines: ChatLine[];
+  busy: boolean;
   onSend: (text: string) => void;
   onClose: () => void;
 }) {
@@ -139,11 +141,11 @@ export function AyraPanel({
 
   useEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight });
-  }, [lines.length]);
+  }, [lines.length, busy]);
 
   const send = (e: FormEvent) => {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (!text.trim() || busy) return;
     onSend(text.trim());
     setText("");
     setTool(null);
@@ -158,7 +160,11 @@ export function AyraPanel({
     >
       <div className="flex h-11 items-center gap-2 border-b pr-2 pl-4">
         <h2 className="text-lg leading-none font-semibold tracking-tight">AYRA</h2>
-        <span role="status" aria-label="Ready" className="size-2 rounded-full bg-mint" />
+        <span
+          role="status"
+          aria-label={busy ? "Working on it" : "Ready"}
+          className={cn("size-2 rounded-full", busy ? "bg-amber" : "bg-mint")}
+        />
         <Button
           size="icon-sm"
           variant="ghost"
@@ -169,7 +175,7 @@ export function AyraPanel({
           <X />
         </Button>
       </div>
-      <AyraFigure />
+      <AyraFigure thinking={busy} />
       <div
         role="group"
         aria-label="AYRA's tools"
@@ -252,6 +258,17 @@ export function AyraPanel({
                     )}
                   </li>
                 ))}
+                {busy && (
+                  <li aria-label="AYRA is working" className="level flex h-4 items-center gap-1">
+                    {[0, 140, 280].map((d) => (
+                      <span
+                        key={d}
+                        className="h-full w-1 rounded-full bg-mint"
+                        style={{ animationDelay: `${d}ms` }}
+                      />
+                    ))}
+                  </li>
+                )}
               </ol>
             ) : (
               <ol className="space-y-3 text-sm">
@@ -283,7 +300,14 @@ export function AyraPanel({
           placeholder="Tell AYRA what to do"
           className="well min-w-0 flex-1 resize-none rounded-xl px-3 py-2 text-sm outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
         />
-        <Button type="submit" size="icon" variant="lime" aria-label="Send" className="rounded-xl">
+        <Button
+          type="submit"
+          size="icon"
+          variant="lime"
+          aria-label="Send"
+          disabled={busy}
+          className="rounded-xl"
+        >
           <ArrowUp />
         </Button>
       </form>
