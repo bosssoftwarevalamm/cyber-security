@@ -9,7 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { pageOf } from "@/lib/sec/modules";
 import { cn } from "@/lib/utils";
 
-import { Empty } from "./kit";
+import { SwitchRow } from "./kit";
 
 export type ChatLine = {
   id: number;
@@ -47,6 +47,129 @@ const TOOLS = [
   { id: "task", name: "Task", use: "Schedule & Auto Work", Icon: ListChecks },
   { id: "mic", name: "Mic", use: "Voice Control", Icon: Mic },
 ] as const;
+
+type ToolId = (typeof TOOLS)[number]["id"];
+
+/** What each tool lists. Each row is a switch; the choices are kept for this visit. */
+const TOOL_ROWS: Record<Exclude<ToolId, "mic">, { note: string; rows: [string, string][] }> = {
+  key: {
+    note: "The read-only logins AYRA may use to look at your systems. Turn one off and she stops using it.",
+    rows: [
+      ["Hostinger / VPS", "Read-only key, last used 4 min ago"],
+      ["Cloudflare", "Read-only token, last used 1 hour ago"],
+      ["GitHub", "Read-only app, last used today"],
+      ["Email reports", "Sends the weekly summary"],
+    ],
+  },
+  brain: {
+    note: "How AYRA thinks and answers.",
+    rows: [
+      ["Ask before any change", "Nothing is changed until you approve it"],
+      ["Use only this app's information", "She never guesses about things she cannot see"],
+      ["Explain in plain words", "Answers avoid technical terms"],
+      ["Suggest the next step", "Each finding comes with what to do"],
+    ],
+  },
+  task: {
+    note: "Work AYRA does on her own, on a schedule.",
+    rows: [
+      ["Nightly scan", "Every night at 02:00"],
+      ["Connector check", "Every hour"],
+      ["Certificate watch", "Every morning at 07:00"],
+      ["Weekly summary", "Mondays at 08:00"],
+    ],
+  },
+};
+
+type Recognizer = {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+/** Speak a message instead of typing it, and have answers read aloud. */
+function Voice({
+  onHeard,
+  aloud,
+  onAloud,
+}: {
+  onHeard: (text: string) => void;
+  aloud: boolean;
+  onAloud: (on: boolean) => void;
+}) {
+  const [can, setCan] = useState<{ hear: boolean; speak: boolean } | null>(null);
+  const [listening, setListening] = useState(false);
+  const rec = useRef<Recognizer | null>(null);
+
+  useEffect(() => {
+    const w = window as unknown as Record<string, unknown>;
+    setCan({
+      hear: !!(w["SpeechRecognition"] ?? w["webkitSpeechRecognition"]),
+      speak: "speechSynthesis" in window,
+    });
+    return () => rec.current?.stop();
+  }, []);
+
+  const listen = () => {
+    if (listening) {
+      rec.current?.stop();
+      return;
+    }
+    const w = window as unknown as Record<string, unknown>;
+    const Make = (w["SpeechRecognition"] ?? w["webkitSpeechRecognition"]) as
+      (new () => Recognizer) | undefined;
+    if (!Make) return;
+    const r = new Make();
+    r.lang = navigator.language || "en-US";
+    r.interimResults = true;
+    r.onresult = (e) =>
+      onHeard(
+        Array.from(e.results)
+          .map((res) => res[0]?.transcript ?? "")
+          .join(" ")
+          .trim(),
+      );
+    r.onend = () => setListening(false);
+    r.onerror = () => setListening(false);
+    rec.current = r;
+    setListening(true);
+    r.start();
+  };
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        Speak your message and it appears in the message box, ready to send.
+      </p>
+      <Button
+        variant={listening ? "destructive" : "lime"}
+        className="w-full"
+        disabled={!can?.hear}
+        onClick={listen}
+      >
+        <Mic /> {listening ? "Stop listening" : "Start listening"}
+      </Button>
+      {can && !can.hear && (
+        <p role="status" className="text-sm text-muted-foreground">
+          This browser cannot listen. Voice input works in Chrome, Edge and Safari.
+        </p>
+      )}
+      <ul>
+        <SwitchRow
+          title="Read answers aloud"
+          detail={can && !can.speak ? "This browser cannot speak" : "AYRA speaks each new answer"}
+          on={aloud}
+          onChange={onAloud}
+          disabled={!can?.speak}
+        />
+      </ul>
+    </div>
+  );
+}
 
 // Where her closed eyes sit on the portrait, as a share of its width and height.
 const EYES = { left: "30.816%", top: "33.691%", width: "38.628%", height: "7.812%" };
@@ -133,7 +256,10 @@ export function AyraPanel({
   onSend: (text: string) => void;
   onClose: () => void;
 }) {
-  const [tool, setTool] = useState<string | null>(null);
+  const [tool, setTool] = useState<ToolId | null>(null);
+  const [off, setOff] = useState<string[]>([]);
+  const [aloud, setAloud] = useState(false);
+  const spoken = useRef(lines.at(-1)?.id ?? 0);
   const [tab, setTab] = useState<"updates" | "log">("updates");
   const [text, setText] = useState("");
   const box = useRef<HTMLDivElement>(null);
@@ -142,6 +268,16 @@ export function AyraPanel({
   useEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight });
   }, [lines.length, busy]);
+
+  useEffect(() => {
+    // Read a new answer aloud once, when the person asked for that.
+    const last = lines.at(-1);
+    if (!last || last.id === spoken.current) return;
+    spoken.current = last.id;
+    if (!aloud || last.who !== "ayra" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(last.text));
+  }, [lines, aloud]);
 
   const send = (e: FormEvent) => {
     e.preventDefault();
@@ -207,7 +343,35 @@ export function AyraPanel({
             <span className="text-muted-foreground">{open.use}</span>
           </h3>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-            <Empty>{open.name} is part of the design preview. It is not set up yet.</Empty>
+            {open.id === "mic" ? (
+              <Voice
+                onHeard={setText}
+                aloud={aloud}
+                onAloud={(on) => {
+                  setAloud(on);
+                  if (!on && "speechSynthesis" in window) window.speechSynthesis.cancel();
+                }}
+              />
+            ) : (
+              <>
+                <p className="mb-4 text-sm text-muted-foreground">
+                  {TOOL_ROWS[open.id].note} Your choices are kept for this visit.
+                </p>
+                <ul>
+                  {TOOL_ROWS[open.id].rows.map(([title, detail]) => (
+                    <SwitchRow
+                      key={title}
+                      title={title}
+                      detail={detail}
+                      on={!off.includes(title)}
+                      onChange={(on) =>
+                        setOff(on ? off.filter((x) => x !== title) : [...off, title])
+                      }
+                    />
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
         </section>
       ) : (

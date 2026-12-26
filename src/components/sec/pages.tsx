@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { kindOf, pageData, type Item, type PageData } from "@/lib/sec/data";
+import { kindOf, pageData, variantOf, type Item, type PageData } from "@/lib/sec/data";
 import type { SecModule, SecPage } from "@/lib/sec/modules";
 import { cn } from "@/lib/utils";
 
@@ -84,6 +84,16 @@ function Timeline({ items }: { items: Item[] }) {
     </ul>
   );
 }
+
+const byOwner = (items: Item[]): Part[] =>
+  [...new Set(items.map((i) => i.who))]
+    .map((name) => ({
+      name,
+      value: items.filter((i) => i.who === name).length,
+      tone: "iris" as Tone,
+    }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 6);
 
 function Switches({ items, group }: { items: Item[]; group?: string }) {
   const [off, setOff] = useState<string[]>(() =>
@@ -176,8 +186,11 @@ const byType = (items: Item[]): Part[] =>
 function Body({ m, sub }: { m: SecModule; sub: SecPage }) {
   const kind = kindOf(sub.name);
   const seed = `${m.id}/${sub.id}`;
-  const d = pageData(seed, kind, 14);
+  const variant = kind === "inventory" ? variantOf(sub.name) : undefined;
+  const d = pageData(seed, kind, 14, variant);
   const tell = useTell();
+  const [paused, setPaused] = useState(false);
+  const [resets, setResets] = useState(0);
   const [items, setItems] = useState(d.items);
   const [cell, setCell] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
@@ -227,7 +240,7 @@ function Body({ m, sub }: { m: SecModule; sub: SecPage }) {
             <div className="min-w-48 flex-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-2xl font-medium tracking-tight">{sub.name}</h2>
-                <Pill tone="mint">Working</Pill>
+                <Pill tone={paused ? "amber" : "mint"}>{paused ? "Paused" : "Working"}</Pill>
               </div>
               <p className="mt-2 max-w-[52ch] text-muted-foreground">
                 Looks at new records for {m.short.toLowerCase()}, explains them in plain words and
@@ -238,6 +251,16 @@ function Body({ m, sub }: { m: SecModule; sub: SecPage }) {
                 onClick={() => tell(`As the ${sub.name}, summarise what needs attention`)}
               >
                 Ask for a summary
+              </Button>
+              <Button
+                variant="secondary"
+                className="mt-4 ml-2"
+                onClick={() => {
+                  setPaused(!paused);
+                  toast.success(paused ? `${sub.name} is working again` : `${sub.name} is paused`);
+                }}
+              >
+                {paused ? "Resume agent" : "Pause agent"}
               </Button>
             </div>
             <p className="text-right">
@@ -357,21 +380,27 @@ function Body({ m, sub }: { m: SecModule; sub: SecPage }) {
           note="Changes are kept for this visit only until the system is connected."
           action={
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => toast("Back to the starting values")}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setResets(resets + 1);
+                  toast("Back to the starting values");
+                }}
+              >
                 Reset
               </Button>
               <Button onClick={() => toast.success("Saved for this visit")}>Save changes</Button>
             </div>
           }
         >
-          <Switches items={d.items.slice(0, 6)} />
+          <Switches key={resets} items={d.items.slice(0, 6)} />
         </Glass>
         <div className="grid gap-4 @4xl:grid-cols-2">
           <Glass title="How often">
-            <Frequency />
+            <Frequency key={resets} />
           </Glass>
           <Glass title="More rules">
-            <Switches items={d.items.slice(6, 10)} />
+            <Switches key={resets} items={d.items.slice(6, 10)} />
           </Glass>
         </div>
       </div>
@@ -445,6 +474,14 @@ function Body({ m, sub }: { m: SecModule; sub: SecPage }) {
             />
           ))}
         </div>
+        <div className="grid gap-4 @4xl:grid-cols-2">
+          <Glass title="By status">
+            <Donut parts={partsOf(items)} label="Tasks by status" />
+          </Glass>
+          <Glass title="Work for each owner">
+            <HBars parts={byOwner(items)} label="Tasks for each owner" />
+          </Glass>
+        </div>
         <RecordList kind="queue" items={items} onItems={setItems} />
       </div>
     );
@@ -508,23 +545,25 @@ function Body({ m, sub }: { m: SecModule; sub: SecPage }) {
               : COVER
           }
         />
-        <RecordList kind="inventory" items={items} onItems={setItems} />
+        <RecordList kind="inventory" items={items} onItems={setItems} variant={variant} />
       </div>
     );
   }
 
+  const states = variant?.states ?? [];
   return (
     <div className="space-y-4">
       {RELATE.test(sub.name) && <Relations items={items} />}
       <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
         <Tile name="Total" value={items.length} />
-        <Tile name="Watched" tone="mint" value={items.filter((i) => i.tag === "Watched").length} />
-        <Tile
-          name="Not scanned"
-          tone="amber"
-          value={items.filter((i) => i.tag === "Not scanned").length}
-        />
-        <Tile name="Offline" tone="red" value={items.filter((i) => i.tag === "Offline").length} />
+        {states.map(([name, tone]) => (
+          <Tile
+            key={name}
+            name={name}
+            tone={tone}
+            value={items.filter((i) => i.tag === name).length}
+          />
+        ))}
       </div>
       <div className="grid gap-4 @4xl:grid-cols-2">
         <Glass title="By status">
@@ -534,7 +573,7 @@ function Body({ m, sub }: { m: SecModule; sub: SecPage }) {
           <HBars parts={byType(items)} label="Records by type" />
         </Glass>
       </div>
-      <RecordList kind="inventory" items={items} onItems={setItems} />
+      <RecordList kind="inventory" items={items} onItems={setItems} variant={variant} />
     </div>
   );
 }

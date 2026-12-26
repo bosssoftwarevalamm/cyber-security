@@ -121,17 +121,17 @@ const SEVERITY: [string, Tone][] = [
   ["Low", "mint"],
   ["Info", "plain"],
 ];
-const VERBS = [
-  "Scan finished on",
-  "Finding closed for",
-  "Rule changed on",
-  "Sign-in from a new place to",
-  "Patch applied to",
-  "Evidence added for",
-  "Data synced from",
-  "Report sent about",
-  "Access removed from",
-  "Playbook ran on",
+const VERBS: [string, string][] = [
+  ["Scan finished on", "Scan"],
+  ["Finding closed for", "Fix"],
+  ["Rule changed on", "Change"],
+  ["Sign-in from a new place to", "Access"],
+  ["Patch applied to", "Fix"],
+  ["Evidence added for", "Evidence"],
+  ["Data synced from", "Sync"],
+  ["Report sent about", "Report"],
+  ["Access removed from", "Access"],
+  ["Playbook ran on", "Automation"],
 ];
 const JOBS = [
   "Isolate {a} from the network",
@@ -289,8 +289,365 @@ const MEANING: Record<string, [string, string]> = {
   ],
 };
 
+/**
+ * What a list holds when it is not findings or tasks: servers, documents, people, models and so on.
+ * The first state is the good one; `fix` is the button that moves a record to it.
+ */
+export type Variant = {
+  one: string;
+  many: string;
+  titles?: readonly string[];
+  types: readonly string[];
+  states: [string, Tone][];
+  fix: string;
+  means: string;
+  next: string[];
+};
+
+const ASSET: Variant = {
+  one: "record",
+  many: "records",
+  types: TYPES,
+  states: [
+    ["Watched", "mint"],
+    ["Not scanned", "amber"],
+    ["Offline", "red"],
+  ],
+  fix: "Start watching",
+  means:
+    "{a} is one of the things AYRA Cyber Security watches. Its risk score sums up its open findings.",
+  next: ["Confirm the owner is right.", "Make sure it is scanned on the nightly run."],
+};
+
+const DOCS: Variant = {
+  one: "document",
+  many: "documents",
+  titles: [
+    "How to respond to a stolen password",
+    "Patch schedule for public servers",
+    "Rules for remote access",
+    "What to do when a certificate expires",
+    "Onboarding checklist for new staff",
+    "How findings are scored",
+    "Backup and restore procedure",
+    "Reporting a suspicious email",
+    "Supplier security questions",
+    "Lessons from the March outage",
+    "Safe handling of customer data",
+    "How AYRA's agents ask for approval",
+  ],
+  types: ["Guide", "Procedure", "Policy", "Runbook", "Note"],
+  states: [
+    ["Published", "mint"],
+    ["Draft", "amber"],
+    ["Needs review", "red"],
+  ],
+  fix: "Publish",
+  means:
+    "This document is part of the shared security knowledge. AYRA's agents read it when they explain a finding.",
+  next: ["Read it and check it is still correct.", "Publish it so everyone uses the same version."],
+};
+
+const VARIANTS: [RegExp, Variant][] = [
+  [
+    /Framework Library/,
+    {
+      one: "framework",
+      many: "frameworks",
+      titles: [
+        "ISO 27001",
+        "SOC 2",
+        "PCI DSS",
+        "GDPR",
+        "HIPAA",
+        "NIST Cybersecurity Framework",
+        "CIS Controls",
+        "DPDP Act",
+      ],
+      types: ["Standard", "Regulation", "Best practice"],
+      states: [
+        ["Tracked", "mint"],
+        ["In progress", "amber"],
+        ["Not started", "red"],
+      ],
+      fix: "Start tracking",
+      means:
+        "A set of security rules your organisation can be measured against. The score shows how many of its controls are covered.",
+      next: [
+        "Open Control Mapping to see what is covered.",
+        "Close the gaps listed in Gap Analysis.",
+      ],
+    },
+  ],
+  [
+    /Control Mapping/,
+    {
+      one: "control",
+      many: "controls",
+      titles: [
+        "Access control",
+        "Encryption",
+        "Logging",
+        "Backups",
+        "Incident response",
+        "Supplier review",
+        "Staff training",
+        "Change control",
+        "Asset register",
+        "Physical security",
+      ],
+      types: ["Technical", "Process", "People"],
+      states: [
+        ["Covered", "mint"],
+        ["Partial", "amber"],
+        ["Gap", "red"],
+      ],
+      fix: "Mark as covered",
+      means:
+        "A control is one thing a framework asks you to have in place. It is covered when there is evidence for it.",
+      next: ["Attach the evidence that shows it is in place.", "Mark it as covered."],
+    },
+  ],
+  [
+    /Evidence/,
+    {
+      one: "evidence item",
+      many: "evidence items",
+      titles: [
+        "Disk image of vps-mum-01",
+        "Firewall log export, last 30 days",
+        "Sign-in history for admin accounts",
+        "Memory capture of api-gateway",
+        "Screenshot of the storage settings",
+        "Email headers of the phishing message",
+        "Container image digest list",
+        "Backup test report",
+        "Access review sign-off",
+        "Web server access log",
+      ],
+      types: ["Disk image", "Log file", "Screenshot", "Report", "Memory capture"],
+      states: [
+        ["Sealed", "mint"],
+        ["In review", "amber"],
+        ["Missing", "red"],
+      ],
+      fix: "Seal",
+      means:
+        "Evidence is a file kept unchanged so it can be trusted later. Sealing records its fingerprint and who handled it.",
+      next: ["Check the fingerprint matches.", "Seal it and record who handled it."],
+    },
+  ],
+  [
+    /Playbook Library/,
+    {
+      one: "playbook",
+      many: "playbooks",
+      titles: [
+        "Isolate a compromised server",
+        "Rotate a leaked key",
+        "Block a suspicious address",
+        "Renew an expiring certificate",
+        "Lock an account after odd sign-ins",
+        "Patch a public server",
+        "Quarantine a suspicious file",
+        "Restore from the last good backup",
+        "Remove unused admin rights",
+      ],
+      types: ["Containment", "Fix", "Recovery", "Prevention"],
+      states: [
+        ["Active", "mint"],
+        ["Draft", "amber"],
+        ["Paused", "red"],
+      ],
+      fix: "Turn on",
+      means:
+        "A playbook is a fixed list of steps AYRA follows for one kind of problem. It always asks before a step that changes something.",
+      next: ["Open Playbook Builder to read the steps.", "Try a dry run, then turn it on."],
+    },
+  ],
+  [
+    /User Inventory/,
+    {
+      one: "user",
+      many: "users",
+      titles: [
+        ...PEOPLE,
+        "Anika Rao",
+        "Dev Malhotra",
+        "Farah Khan",
+        "Nikhil Verma",
+        "Tara Joshi",
+        "Imran Sheikh",
+      ],
+      types: ["Owner", "Security lead", "Analyst", "Auditor", "Guest"],
+      states: [
+        ["Active", "mint"],
+        ["Invited", "amber"],
+        ["Locked", "red"],
+      ],
+      fix: "Make active",
+      means:
+        "A person who can sign in. The score shows how much risk their access carries: more rights and no two-step sign-in raise it.",
+      next: ["Check their role still fits their job.", "Make sure two-step sign-in is on."],
+    },
+  ],
+  [
+    /Model Inventory/,
+    {
+      one: "model",
+      many: "models",
+      titles: [
+        "Support chat assistant",
+        "Code review helper",
+        "Fraud scoring model",
+        "Document summariser",
+        "Sales email writer",
+        "Log anomaly detector",
+        "Search ranking model",
+        "Voice transcription",
+        "AYRA security chief",
+      ],
+      types: ["Chat", "Scoring", "Summary", "Detection", "Speech"],
+      states: [
+        ["Approved", "mint"],
+        ["In review", "amber"],
+        ["Blocked", "red"],
+      ],
+      fix: "Approve",
+      means:
+        "An AI model used somewhere in the business. The score shows how risky its data and access are.",
+      next: ["Check which data it can read.", "Approve it once the review is done."],
+    },
+  ],
+  [
+    /Connector Directory/,
+    {
+      one: "connector",
+      many: "connectors",
+      titles: [
+        "Hostinger / VPS",
+        "Docker Engine",
+        "Linux Server",
+        "Nginx",
+        "Cloudflare",
+        "GitHub",
+        "Cloud Platforms",
+        "API Integrations",
+        "Syslog",
+        "Webhook",
+        "Endpoint Agent",
+        "Threat Intelligence Feeds",
+      ],
+      types: ["Hosting", "Server", "Code", "Network", "Feed"],
+      states: [
+        ["Connected", "mint"],
+        ["Paused", "amber"],
+        ["Error", "red"],
+      ],
+      fix: "Reconnect",
+      means:
+        "A connector brings records from one source into AYRA Cyber Security. It only reads; it never changes the other side.",
+      next: ["Open the connector's own page to test it.", "Reconnect it if the last sync failed."],
+    },
+  ],
+  [
+    /Feed Sources/,
+    {
+      one: "feed",
+      many: "feeds",
+      titles: [
+        "Known bad addresses",
+        "New software flaws",
+        "Phishing domains",
+        "Leaked passwords",
+        "Malware fingerprints",
+        "Exploited-in-the-wild list",
+        "Industry sharing group",
+        "Vendor advisories",
+      ],
+      types: ["Free", "Paid", "Community", "Vendor"],
+      states: [
+        ["Connected", "mint"],
+        ["Paused", "amber"],
+        ["Error", "red"],
+      ],
+      fix: "Reconnect",
+      means:
+        "A feed is a list of known threats that is refreshed regularly and compared with your own records.",
+      next: ["Check when it last refreshed.", "Reconnect it if it has stopped."],
+    },
+  ],
+  [
+    /Domain Intelligence/,
+    {
+      one: "domain",
+      many: "domains",
+      titles: [
+        "examp1e-login.com",
+        "example-support.net",
+        "secure-example.co",
+        "exarnple.com",
+        "example-billing.info",
+        "my-example-account.com",
+        "example.com.verify-id.net",
+        "examplepay.org",
+        "login-example.app",
+        "example-helpdesk.com",
+      ],
+      types: ["Lookalike", "Newly registered", "Parked", "Known bad"],
+      states: [
+        ["Clean", "mint"],
+        ["Suspicious", "amber"],
+        ["Blocked", "red"],
+      ],
+      fix: "Mark as clean",
+      means:
+        "A domain seen in threat feeds or that looks like one of yours. Lookalike domains are often used for fake sign-in pages.",
+      next: [
+        "Check who registered it and when.",
+        "Block it in email and web filters if it is not yours.",
+      ],
+    },
+  ],
+  [
+    /Research Projects/,
+    {
+      one: "project",
+      many: "projects",
+      titles: [
+        "How fast are public flaws used against us?",
+        "Safer defaults for new containers",
+        "Measuring phishing awareness",
+        "Reducing false alerts",
+        "Review of AI prompt risks",
+        "Password-free sign-in trial",
+        "Supplier risk scoring",
+      ],
+      types: ["Study", "Trial", "Review"],
+      states: [
+        ["Active", "mint"],
+        ["Paused", "amber"],
+        ["Blocked", "red"],
+      ],
+      fix: "Resume",
+      means: "A piece of security research with an owner and a question to answer.",
+      next: ["Read the latest notes.", "Resume it or record why it stopped."],
+    },
+  ],
+  [/Knowledge|Documentation|Best Practices|Procedures|Agent Memory/, DOCS],
+];
+
+/** What an inventory-style page holds, decided from its name. Asset lists by default. */
+export function variantOf(name: string): Variant {
+  return VARIANTS.find(([rule]) => rule.test(name))?.[1] ?? ASSET;
+}
+
 /** What a record means and what to do next, in plain words. */
-export function explain(item: Item, kind: Kind): { means: string; next: string[] } {
+export function explain(
+  item: Item,
+  kind: Kind,
+  variant: Variant = ASSET,
+): { means: string; next: string[] } {
   const known = MEANING[item.title];
   if (known)
     return {
@@ -320,8 +677,8 @@ export function explain(item: Item, kind: Kind): { means: string; next: string[]
     };
   if (kind === "inventory")
     return {
-      means: `${item.asset} is one of the things AYRA Cyber Security watches. Its risk score sums up its open findings.`,
-      next: ["Confirm the owner is right.", "Make sure it is scanned on the nightly run."],
+      means: variant.means.replace("{a}", item.asset),
+      next: variant.next,
     };
   if (kind === "reports")
     return {
@@ -357,7 +714,7 @@ export type PageData = {
   items: Item[];
 };
 
-export function pageData(seed: string, kind: Kind, count = 9): PageData {
+export function pageData(seed: string, kind: Kind, count = 9, variant: Variant = ASSET): PageData {
   const r = rng(seed);
   const int = (min: number, max: number) => Math.floor(min + r() * (max - min + 1));
   const pick = <T>(list: readonly T[]) => list[Math.floor(r() * list.length)] as T;
@@ -367,17 +724,18 @@ export function pageData(seed: string, kind: Kind, count = 9): PageData {
       id: `${seed}-${i}`,
       ref: `${REF[kind]}-${1000 + int(1, 8999)}`,
       asset: a,
-      type: pick(TYPES),
+      type: pick(kind === "inventory" ? variant.types : TYPES),
       when: WHEN[Math.min(i, WHEN.length - 1)] ?? "",
       who: pick(PEOPLE),
       value: int(8, 98),
     };
     if (kind === "timeline") {
+      const [verb, tag] = pick(VERBS);
       return {
         ...base,
-        title: `${pick(VERBS)} ${a}`,
+        title: `${verb} ${a}`,
         detail: "",
-        tag: "",
+        tag,
         tone: "plain",
         who: pick(ACTORS),
       };
@@ -415,13 +773,10 @@ export function pageData(seed: string, kind: Kind, count = 9): PageData {
       return { ...base, title: CHECKS[i % CHECKS.length] ?? "", detail: a, tag, tone };
     }
     if (kind === "inventory") {
-      const [tag, tone] = pick([
-        ["Watched", "mint"],
-        ["Watched", "mint"],
-        ["Not scanned", "amber"],
-        ["Offline", "red"],
-      ] as [string, Tone][]);
-      return { ...base, title: a, detail: `${base.type}, owner ${base.who}`, tag, tone };
+      const good = variant.states[0] ?? ["", "plain"];
+      const [tag, tone] = pick<[string, Tone]>([good, ...variant.states]);
+      const title = variant.titles ? (variant.titles[i % variant.titles.length] ?? a) : a;
+      return { ...base, title, detail: `${base.type}, owner ${base.who}`, tag, tone };
     }
     const [tag, tone] = pick(SEVERITY);
     return { ...base, title: pick(ISSUES), detail: `${a}, owner ${base.who}`, tag, tone };
@@ -463,6 +818,9 @@ export function pageData(seed: string, kind: Kind, count = 9): PageData {
     ],
     bars: Array.from({ length: 12 }, () => int(18, 100)),
     score: int(61, 94),
-    items: Array.from({ length: count }, (_, i) => item(i)),
+    items: Array.from(
+      { length: Math.min(count, kind === "inventory" ? (variant.titles?.length ?? count) : count) },
+      (_, i) => item(i),
+    ),
   };
 }

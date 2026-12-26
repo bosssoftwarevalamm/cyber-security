@@ -18,7 +18,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { explain, PEOPLE, type Item, type Kind } from "@/lib/sec/data";
+import { explain, PEOPLE, type Item, type Kind, type Variant } from "@/lib/sec/data";
 import { cn } from "@/lib/utils";
 
 import { Choice, Empty, FormDialog, Glass, Monogram, Pill, type Tone } from "./kit";
@@ -108,22 +108,28 @@ export function RecordBody({
   kind,
   onChange,
   onAsk,
+  variant,
 }: {
   item: Item;
   kind: Kind;
   onChange: (patch: Partial<Item>) => void;
   onAsk?: () => void;
+  variant?: Variant | undefined;
 }) {
   const tell = useTell();
   const [done, setDone] = useState<number[]>([]);
-  const { means, next } = explain(item, kind);
+  const { means, next } = explain(item, kind, variant);
+  // A document or a person is not tied to one server, so its record names no asset.
+  const named = kind === "inventory" && !!variant?.titles;
+  const good = variant?.states[0];
+  const one = kind === "inventory" && variant ? variant.one : WORDS[kind].one;
   const set = (tag: string, tone: Tone, say: string) => {
     onChange({ tag, tone, when: "Just now" });
     toast.success(say);
   };
   const facts: [string, ReactNode][] = [
     ["Reference", item.ref],
-    ["Asset", item.asset],
+    ...(named ? [] : ([["Asset", item.asset]] as [string, ReactNode][])),
     ["Type", item.type],
     ["Updated", item.when],
   ];
@@ -198,7 +204,7 @@ export function RecordBody({
           {[
             [item.when, `Last change, by ${item.who}`],
             ["Earlier", "AYRA explained it and proposed the next steps"],
-            ["First seen", `Recorded for ${item.asset}`],
+            ["First seen", `Recorded for ${named ? item.title : item.asset}`],
           ].map(([at, what]) => (
             <li key={what} className="relative">
               <span
@@ -226,9 +232,9 @@ export function RecordBody({
         {kind === "queue" && (item.tag === "In progress" || item.tag === "Blocked") && (
           <Button onClick={() => set("Done", "mint", "Marked as done")}>Mark as done</Button>
         )}
-        {kind === "inventory" && item.tag !== "Watched" && (
-          <Button onClick={() => set("Watched", "mint", "Now being watched")}>
-            Start watching
+        {kind === "inventory" && good && item.tag !== good[0] && (
+          <Button onClick={() => set(good[0], good[1], `Now ${good[0].toLowerCase()}`)}>
+            {variant.fix}
           </Button>
         )}
         {kind === "health" && item.tag !== "Pass" && (
@@ -254,7 +260,7 @@ export function RecordBody({
           onClick={() => {
             onAsk?.();
             tell(
-              `Explain this ${WORDS[kind].one} in plain words and tell me what to do: ${item.tag ? `[${item.tag}] ` : ""}${item.title}, on ${item.asset} (${item.ref})`,
+              `Explain this ${one} in plain words and tell me what to do: ${item.tag ? `[${item.tag}] ` : ""}${item.title}${named ? "" : `, on ${item.asset}`} (${item.ref})`,
             );
           }}
         >
@@ -294,7 +300,10 @@ const COLUMNS: Record<Kind, Column[]> = {
     { name: "Contents", cell: (i) => i.detail },
     { name: "Status", cell: tag },
   ],
-  timeline: [{ name: "By", cell: (i) => i.who }],
+  timeline: [
+    { name: "Type", cell: tag },
+    { name: "By", cell: (i) => i.who },
+  ],
   overview: [{ name: "Status", cell: tag }],
   agent: [{ name: "Status", cell: tag }],
   connector: [{ name: "Result", cell: tag }],
@@ -308,7 +317,10 @@ export function RecordList({
   onItems,
   title,
   plain = false,
+  variant,
 }: {
+  /** For inventory lists: what the records are (servers, documents, people) and their states. */
+  variant?: Variant | undefined;
   kind: Kind;
   items: Item[];
   /** Pass this to keep the records in the page, so charts beside the list follow changes. */
@@ -324,7 +336,16 @@ export function RecordList({
   const [only, setOnly] = useState("all");
   const [sort, setSort] = useState("newest");
   const [openId, setOpenId] = useState<string | null>(null);
-  const words = WORDS[kind];
+  const words =
+    kind === "inventory" && variant
+      ? {
+          one: variant.one,
+          many: variant.many,
+          add: `Add ${variant.one}`,
+          tags: variant.states,
+        }
+      : WORDS[kind];
+  const named = kind === "inventory" && !!variant?.titles;
   const tags = [...new Set(items.map((i) => i.tag).filter(Boolean))];
   const needle = q.trim().toLowerCase();
   const shown = items
@@ -340,7 +361,9 @@ export function RecordList({
   const open = items.find((i) => i.id === openId);
   const change = (id: string, patch: Partial<Item>) =>
     setItems((list) => list.map((i) => (i.id === id ? { ...i, ...patch } : i)));
-  const columns = COLUMNS[kind];
+  const columns = COLUMNS[kind].map((c) =>
+    named && c.name === "Risk" ? { ...c, name: "Score" } : c,
+  );
   const first_name = kind === "inventory" ? "Name" : kind === "timeline" ? "Event" : words.one;
 
   return (
@@ -360,7 +383,16 @@ export function RecordList({
                 submit="Add"
                 fields={[
                   { name: "title", label: "Title", required: true },
-                  { name: "asset", label: "Asset", required: true, placeholder: "vps-mum-01" },
+                  ...(named
+                    ? []
+                    : [
+                        {
+                          name: "asset",
+                          label: "Asset",
+                          required: true,
+                          placeholder: "vps-mum-01",
+                        },
+                      ]),
                   {
                     name: "who",
                     label: "Owner",
@@ -379,13 +411,15 @@ export function RecordList({
                     words.tags[0] ?? ["", "plain"];
                   setItems((list) => [
                     {
-                      id: `new-${list.length}`,
+                      id: `new-${list.length}-${v["title"] ?? ""}`,
                       ref: `NEW-${list.length + 1}`,
                       title: v["title"] ?? "",
                       asset: v["asset"] ?? "",
                       type: "Added by you",
                       who: v["who"] ?? "",
-                      detail: `${v["asset"] ?? ""}, owner ${v["who"] ?? ""}`,
+                      detail: [v["asset"], v["who"] && `owner ${v["who"]}`]
+                        .filter(Boolean)
+                        .join(", "),
                       tag: t,
                       tone,
                       when: "Just now",
@@ -533,6 +567,7 @@ export function RecordList({
                 kind={kind}
                 onChange={(patch) => change(open.id, patch)}
                 onAsk={() => setOpenId(null)}
+                variant={variant}
               />
             </>
           )}
