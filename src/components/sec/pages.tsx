@@ -95,10 +95,20 @@ const byOwner = (items: Item[]): Part[] =>
     .sort((a, b) => b.value - a.value)
     .slice(0, 6);
 
-function Switches({ items, group }: { items: Item[]; group?: string }) {
-  const [off, setOff] = useState<string[]>(() =>
-    items.filter((i) => i.value < 30).map((i) => i.id),
-  );
+const startOff = (items: Item[]) => items.filter((i) => i.value < 30).map((i) => i.id);
+
+function Switches({
+  items,
+  group,
+  state,
+}: {
+  items: Item[];
+  group?: string;
+  /** Pass the list of switched-off ids and its setter when the page also counts them. */
+  state?: [string[], (off: string[]) => void];
+}) {
+  const own = useState<string[]>(() => startOff(items));
+  const [off, setOff] = state ?? own;
   return (
     <ul aria-label={group}>
       {items.map((it) => (
@@ -194,6 +204,7 @@ function Body({ m, sub }: { m: SecModule; sub: SecPage }) {
   const [items, setItems] = useState(d.items);
   const [cell, setCell] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
+  const [off, setOff] = useState(() => startOff(d.items.slice(0, 10)));
 
   if (kind === "overview") {
     const findings = pageData(`${seed}/f`, "findings", 12);
@@ -384,6 +395,7 @@ function Body({ m, sub }: { m: SecModule; sub: SecPage }) {
                 variant="secondary"
                 onClick={() => {
                   setResets(resets + 1);
+                  setOff(startOff(d.items.slice(0, 10)));
                   toast("Back to the starting values");
                 }}
               >
@@ -393,16 +405,19 @@ function Body({ m, sub }: { m: SecModule; sub: SecPage }) {
             </div>
           }
         >
-          <Switches key={resets} items={d.items.slice(0, 6)} />
+          <Switches items={d.items.slice(0, 6)} state={[off, setOff]} />
         </Glass>
-        <div className="grid gap-4 @4xl:grid-cols-2">
-          <Glass title="How often">
-            <Frequency key={resets} />
+        <div className="grid gap-4 @4xl:grid-cols-[18rem_minmax(0,1fr)]">
+          <Glass title="Switched on" note="Out of all the rules on this page.">
+            <Gauge value={10 - off.length} of={10} label="Rules switched on" />
           </Glass>
           <Glass title="More rules">
-            <Switches key={resets} items={d.items.slice(6, 10)} />
+            <Switches items={d.items.slice(6, 10)} state={[off, setOff]} />
           </Glass>
         </div>
+        <Glass title="How often">
+          <Frequency key={resets} />
+        </Glass>
       </div>
     );
   }
@@ -658,7 +673,7 @@ export function PageView({ m, sub }: { m: SecModule; sub: SecPage }) {
           </Link>
         ))}
       </nav>
-      <div key={sub.id} className="view-in">
+      <div key={`${m.id}/${sub.id}`} className="view-in">
         <Body m={m} sub={sub} />
       </div>
     </div>
